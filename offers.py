@@ -257,6 +257,7 @@ def match(conn, user_id, profile, wishes, analysis):
         if out or (score < matching.MIN_PRESCORE and not m["reviewed_at"]):
             gone.append(m["offer_id"])
         else:
+            m["penalty"] = penalty
             kept.append(m)
             rescored.append((m["offer_id"], score, unmet, penalty))
     added = []
@@ -267,17 +268,88 @@ def match(conn, user_id, profile, wishes, analysis):
         if out:
             continue
         score = _score(offer, wishes, skills, analysis, penalty)
-        if score < matching.MIN_PRESCORE or any(
-                matching.same_offer(offer, other) for other in kept):
+        if score < matching.MIN_PRESCORE:
+            continue
+        # a copy of an offer the user is done with isn't kept, nor one
+        # that'd lose to the copy kept (dedupe() makes the rest one)
+        offer["penalty"] = penalty
+        if any(matching.same_offer(offer, other) and (
+                other.get("status") in HANDLED or _rank(other) > _rank(offer))
+               for other in kept):
             continue
         kept.append(offer)
         added.append((offer["id"], score, unmet, penalty))
     db.drop_matches(conn, user_id, gone)
     db.rescore_matches(conn, user_id, rescored)
     db.add_matches(conn, user_id, added)
+    dedupe(conn, user_id)
     log.info("User %d: %d offers kept, %d dropped (of %d seen lately)",
              user_id, len(added), len(gone), len(offers))
     return len(added)
+
+
+# Marks of offers the user is done with: a copy of one goes.
+HANDLED = ("applied", "rejected")
+
+
+def _rank(m):
+    """Which of two copies of a job stays (the greater): the one that
+    meets the user's wishes best (fewest points off), then the newer
+    (posted, or first seen if the portal doesn't say). For matches and
+    offers alike (an offer's points set by match())."""
+    return (-m.get("penalty", 0), m.get("posted") or m["first_seen"],
+            m["first_seen"], m.get("offer_id") or m["id"])
+
+
+def dedupe(conn, user_id):
+    """Copies of one job among the user's offers (matching.same_offer:
+    posted again, or on another portal or for another city) are made
+    one. Copies of an offer the user applied for or rejected go; of the
+    others, the one that best meets the user's wishes (the fewest points
+    off; the newer of equals) stays, starred if any of them was, with a
+    review and a CV of the others if it has none. Returns how many
+    went."""
+    matches = db.user_matches(conn, user_id)
+    by_title = {}
+    for m in matches:
+        key = matching.offer_key(m)
+        by_title.setdefault(key[1], []).append((key, m))
+    groups = []
+    for same_title in by_title.values():
+        clusters = []
+        for key, m in same_title:
+            joined = [c for c in clusters if any(
+                matching.same_key(key, k) for k, _ in c)]
+            clusters = [c for c in clusters if not any(
+                c is j for j in joined)]
+            clusters.append([(key, m)] + [x for c in joined for x in c])
+        groups += [[m for _, m in c] for c in clusters if len(c) > 1]
+    went = 0
+    for group in groups:
+        if any(m["status"] in HANDLED for m in group):
+            gone = [m["offer_id"] for m in group
+                    if m["status"] not in HANDLED]
+            if gone:
+                db.merge_matches(conn, user_id, gone)
+            went += len(gone)
+            continue
+        keep = max(group, key=_rank)
+        others = [m for m in group if m is not keep]
+        rated = [m for m in others if m["reviewed_at"]]
+        with_cv = [m for m in others if m["has_cv"]]
+        db.merge_matches(
+            conn, user_id, [m["offer_id"] for m in others],
+            keep["offer_id"],
+            status="interested" if keep["status"] == "new" and any(
+                m["status"] == "interested" for m in others) else None,
+            review_from=max(rated, key=lambda m: m["reviewed_at"])[
+                "offer_id"] if rated and not keep["reviewed_at"] else None,
+            resume_from=with_cv[0]["offer_id"] if with_cv and
+            not keep["has_cv"] else None)
+        went += len(others)
+    if went:
+        log.info("User %d: %d copies of offers removed", user_id, went)
+    return went
 
 
 def judge(conn, user_id, offers):

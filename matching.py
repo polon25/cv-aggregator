@@ -311,8 +311,28 @@ def prescore(offer, wishes, skills, analysis=None):
     return round(0.45 * role + 0.35 * skill + 0.2 * keyword, 3)
 
 
+# Who may apply, at a title's end: "(k/m)", "(m/f/d)", "f/m/x".
+GENDERS = re.compile(r"\(?\b[kmfdx](?:\s*/\s*[kmfdx]){1,3}\b\)?", re.I)
+
+
+def offer_key(offer):
+    """What tells one job from another: the company's words, the title's
+    (in any order, without who may apply)."""
+    company = frozenset(candidate.normalize(offer.get("company")).split())
+    title = frozenset(candidate.normalize(GENDERS.sub(" ", str(
+        offer.get("title") or ""))).split())
+    return company, title
+
+
+def same_key(a, b):
+    """Whether two offer_key()s are the same job: the same title, and the
+    same company, even if one's name is longer ("Antal" and "Antal Sp.
+    z o.o.", "Antal Poland")."""
+    return bool(a[1]) and a[1] == b[1] and bool(a[0]) and bool(b[0]) and \
+        (a[0] <= b[0] or b[0] <= a[0])
+
+
 def same_offer(a, b):
-    """The same job posted on two portals (or twice on one)."""
-    return candidate.normalize(a["company"]) == candidate.normalize(
-        b["company"]) and (candidate.similarity(a["title"], b["title"])
-                           or 0) >= 0.9
+    """The same job posted twice, on one portal or two (perhaps for
+    another city): see same_key()."""
+    return same_key(offer_key(a), offer_key(b))

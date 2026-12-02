@@ -40,7 +40,8 @@
                 (`result`, JSON) or what went wrong; for an alert, its
                 mail (by UID) and whether it went to the trash, and how
                 often reading it failed (it's tried again later)
-    matches     an offer kept for a user: how promising it looked to the
+    matches     an offer kept for a user (once a job: copies of it are
+                merged, see offers.dedupe): how promising it looked to the
                 program (`prescore`), what a model made of it (`review`,
                 with `score` 0..100; `wanted`: the user asked for it,
                 `extra`: it was, so it doesn't count in the day's number),
@@ -975,6 +976,35 @@ def forget_expired(conn, now):
         conn.execute("DELETE FROM offers WHERE expires < ? AND id NOT IN "
                      "(SELECT offer_id FROM matches)", (now,))
     return gone
+
+
+def merge_matches(conn, user_id, gone, keep=None, status=None,
+                  review_from=None, resume_from=None):
+    """Copies of one job the user has: the matches of the offers `gone`
+    go, with their CVs; `keep` (an offer id) takes the mark `status`, the
+    review of the offer `review_from` and the CV of `resume_from`, those
+    given."""
+    with conn:
+        if keep and review_from:
+            conn.execute(
+                "UPDATE matches SET (score, review, model, reviewed_at, "
+                "review_error, extra) = (SELECT score, review, model, "
+                "reviewed_at, review_error, extra FROM matches WHERE "
+                "user_id = ? AND offer_id = ?) WHERE user_id = ? AND "
+                "offer_id = ?", (user_id, review_from, user_id, keep))
+        if keep and resume_from:
+            conn.execute("DELETE FROM resumes WHERE user_id = ? AND "
+                         "offer_id = ?", (user_id, keep))
+            conn.execute("UPDATE resumes SET offer_id = ? WHERE user_id = ? "
+                         "AND offer_id = ?", (keep, user_id, resume_from))
+        if keep and status:
+            conn.execute("UPDATE matches SET status = ? WHERE user_id = ? "
+                         "AND offer_id = ?", (status, user_id, keep))
+        for offer_id in gone:
+            conn.execute("DELETE FROM resumes WHERE user_id = ? AND "
+                         "offer_id = ?", (user_id, offer_id))
+            conn.execute("DELETE FROM matches WHERE user_id = ? AND "
+                         "offer_id = ?", (user_id, offer_id))
 
 
 def drop_matches(conn, user_id, offer_ids):

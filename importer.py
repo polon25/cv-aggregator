@@ -145,6 +145,12 @@ def process(conn, item):
     db.keep_matches(conn, item["user_id"], [
         (o["id"], score, unmet, penalty) for o, score, unmet, penalty, _
         in kept])
+    # copies of offers the user has: one stays (or none, if they're done
+    # with it)
+    offers.dedupe(conn, item["user_id"])
+    have = db.matched_ids(conn, item["user_id"])
+    copies = [k for k in kept if k[0]["id"] not in have]
+    kept = [k for k in kept if k[0]["id"] in have]
     # the offer's page is rated at once (again, if it was, now with its
     # text), the best of a list unless rated since the wishes changed
     rate = [o["id"] for o, _, _, _, one in kept if one]
@@ -160,7 +166,7 @@ def process(conn, item):
     return {"offers": [o["id"] for o, *_ in kept],
             "tiles": len(tiles) + len(known_tiles),
             "read": len(found) + len(known_tiles), "kept": len(kept),
-            "out": out, "single": bool(single)}
+            "out": out, "copies": len(copies), "single": bool(single)}
 
 
 class ImportFailed(Exception):

@@ -236,6 +236,9 @@ class ImportView extends OffersView {
       const rating = d.matches.filter((m) => m.wanted).length;
       state = el("p", {}, r.single && !r.tiles ? "Oferta odczytana" : "Znalazłam " + r.read + " ofert" +
         (r.out ? "; " + r.out + " odpadło (inna umowa albo unikane słowo)" : "") + ".",
+        r.copies > 0 && " " + (r.single && !r.tiles ? "To kopia oferty, którą już masz"
+          : r.copies + " z nich to kopie ofert, które już masz") +
+          " – zostaje jedna (albo żadna, jeśli tamta jest odrzucona lub aplikowana).",
         rating > 0 && el("span", { class: "thinking dots" }, " Model ocenia: zostało " + rating));
     }
     const shown = d.matches.slice().sort((a, b) =>

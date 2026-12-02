@@ -185,9 +185,19 @@ teraz", or saving "Czego szukam"):
    against the roles sought (the share of their words it has, whatever
    the inflection), the share of the offer's skills the candidate has,
    keywords in the title, less the points. Promising ones are kept for
-   the user, once even when two portals list the same job; ones kept
-   earlier and not marked are judged again by the wishes as they are,
-   rated ones too.
+   the user; ones kept earlier and not marked are judged again by the
+   wishes as they are, rated ones too.
+
+   A job is kept once (`offers.dedupe`, after every search and every
+   page sent from the browser): copies of it – the same company (one
+   name may be longer: "Antal" and "Antal Poland") and the same title
+   (its words in any order, without "(k/m)" or "(m/f/d)"), posted again,
+   on another portal or for another city – are made one. Copies of an
+   offer the user applied for or rejected go; of the others, the one
+   that meets the wishes best (fewest points off, so the right city
+   wins) stays, the newer of equals, starred if any copy was, with the
+   review and CV of another if it has none. Similar titles aren't
+   copies: "Senior" and "Lead DevOps Engineer" are two jobs.
 3. **Rating** ([agents.py](agents.py), a model): the most promising not
    rated since the user last changed what they look for, with their full
    text from the portal, get a score 0–100, a summary, what fits and what
